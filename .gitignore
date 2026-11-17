@@ -26,3 +26,6 @@ experiments/**/*_test
 
 # 日志
 *.log
+
+# 实验程序编译产物（源码入 experiments/，二进制不入库）
+/experiments/can/can_test

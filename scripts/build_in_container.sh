@@ -97,6 +97,9 @@ else
     log "启用 zram/zswap (压缩内存)：车载/嵌入式标配"
     "$KERNEL_DIR/scripts/config" --file "$KBUILD_DIR/.config" \
       -e ZRAM -e ZSMALLOC -e ZSWAP -e ZPOOL
+    log "启用 CAN/SocketCAN (CONFIG_CAN_VCAN)：defconfig 不含 vcan，QEMU 无真实 CAN 控制器，用虚拟 CAN 实验"
+    "$KERNEL_DIR/scripts/config" --file "$KBUILD_DIR/.config" \
+      -m CAN -m CAN_RAW -m CAN_DEV -m CAN_VCAN -m CAN_VXCAN
     make -C "$KERNEL_DIR" O="$KBUILD_DIR" ARCH=arm64 olddefconfig >> "$KLOG" 2>&1
     log "编译内核 (make Image, -j$JOBS)，日志: build/kernel-build.log"
     make -C "$KERNEL_DIR" O="$KBUILD_DIR" ARCH=arm64 -j"$JOBS" Image >> "$KLOG" 2>&1 \

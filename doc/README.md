@@ -14,6 +14,7 @@
 | [04-scheduling](./04-scheduling/) | 进程调度 | 15 |
 | [05-memory](./05-memory/) | 内存管理 | 21 |
 | [06-module](./06-module/) | 内核模块与驱动 | 22 |
+| [07-can](./07-can/) | CAN 总线与 SocketCAN | 1 |
 
 ## 命名约定
 
@@ -42,7 +43,10 @@
   05-memory/01 ~ 05
 
 阶段五：内核模块与驱动开发（从"读内核"到"写内核"）
-  06-module/01 hello 模块与 taint 机制
+  06-module/01 ~ 21（模块机制 → 字符设备 → platform/设备树 → 定时器/中断 → 并发同步）
+
+阶段六：CAN 总线（汽车落地，复用 net_device 那条路）
+  07-can/01 SocketCAN 收发链路
 ```
 
 > 文件系统（03-filesystem）与工具链补强（01-build/03、04）是在主线中"随用随学"穿插进来的，按需查阅即可。
@@ -167,5 +171,11 @@
 | 19 | [mutex 与死锁](./06-module/19-mutex与死锁.md) | mutex vs spinlock、选择决策树、ABBA 死锁、Coffman 四条件、lockdep、mutex_trylock 安全探测 |
 | 20 | [RCU 与内存屏障](./06-module/20-RCU与内存屏障.md) | 读侧零开销、复制替换、宽限期实测 17~25ms、smp_store_release/load_acquire、kzalloc vs kmalloc |
 | 21 | [驱动开发阶段回顾](./06-module/21-驱动开发阶段回顾.md) | 四条主线依赖图、53 题能力自检、机制速查表、实测数字总表、20 条踩坑归类、缺口清单 |
+
+### 07-can · CAN 总线与 SocketCAN
+
+| 编号 | 文档 | 内容 |
+|------|------|------|
+| 01 | [SocketCAN 收发链路](./07-can/01-SocketCAN收发链路.md) | vcan 配置（defconfig 无 VCAN）、`write()→raw_sendmsg→can_send→netif_rx→can_rcv→can_rcv_filter→raw_rcv` 全链路、`ETH_P_CAN` 包类型注册、`recv_own_msgs` 默认关闭坑、核心模拟 vs 驱动 echo 两条回环、`/proc/net/can/*` 观测 |
 
 > 后续教学新增的文档，放入对应子目录并同步更新本表。
