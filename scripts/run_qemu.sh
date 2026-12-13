@@ -7,10 +7,22 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 IMAGE="${IMAGE:-$ROOT_DIR/build/kernel/Image}"
 INITRAMFS="${INITRAMFS:-$ROOT_DIR/initramfs.cpio.gz}"
 MEM="${MEM:-512M}"
-CPU="${CPU:-host}"
-ACCEL="${ACCEL:-hvf}"
 SMP="${SMP:-4}"
 ISOLCPUS="${ISOLCPUS:-3}"
+# 加速器自动探测：macOS 用 hvf，Linux 有 /dev/kvm 用 kvm，否则回退 tcg
+if [ -z "${ACCEL:-}" ]; then
+  case "$(uname -s)" in
+    Darwin) ACCEL=hvf ;;
+    *) if [ -e /dev/kvm ]; then ACCEL=kvm; else ACCEL=tcg; fi ;;
+  esac
+fi
+# CPU 随加速器：硬件加速用 host，纯软件模拟用 max
+if [ -z "${CPU:-}" ]; then
+  case "$ACCEL" in
+    hvf|kvm) CPU=host ;;
+    *) CPU=max ;;
+  esac
+fi
 PCAP="${PCAP:-$ROOT_DIR/build/dump.pcap}"
 TELNET_PORT="${TELNET_PORT:-2323}"
 SSH_PORT="${SSH_PORT:-2222}"
@@ -24,6 +36,7 @@ command -v qemu-system-aarch64 >/dev/null || {
 
 [ -f "$IMAGE" ] || { echo "未找到内核 Image: $IMAGE (先运行 scripts/build.sh)" >&2; exit 1; }
 [ -f "$INITRAMFS" ] || { echo "未找到 initramfs: $INITRAMFS (先运行 scripts/build.sh)" >&2; exit 1; }
+[ -f "$DISK" ] || { echo "未找到数据盘: $DISK (重新运行 scripts/build.sh 会自动创建)" >&2; exit 1; }
 
 echo "启动 QEMU (arm64 virt, $SMP 核, 加速: $ACCEL, 隔离 CPU: $ISOLCPUS)，退出请按 Ctrl+A 再按 X"
 echo "网络抓包将写入: $PCAP"

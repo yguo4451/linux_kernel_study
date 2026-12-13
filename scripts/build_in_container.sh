@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 在 Linux 容器内执行的构建脚本：编译 arm64 内核 + 静态 BusyBox + 打包 initramfs
+# 在 Linux 容器内执行的构建脚本：编译 arm64 内核 + 动态 BusyBox + 打包 initramfs
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -134,13 +134,13 @@ else
 fi
 
 # ---------- 4. 编译 BusyBox ----------
-# 动态编译：与 dropbear 共享 glibc（多工具时代静态链接的边际成本已超过动态）
+# 动态编译：与 OpenSSH 共享 glibc（多工具时代静态链接的边际成本已超过动态）
 # 若上次是静态编译（.config 里 CONFIG_STATIC=y），删除旧产物强制重编
 if grep -q '^CONFIG_STATIC=y' "$BB_DIR/.config" 2>/dev/null; then
   rm -f "$BB_DIR/busybox"
 fi
 if [ ! -f "$BB_DIR/busybox" ]; then
-  log "编译 BusyBox (动态，与 dropbear 共享 glibc)，日志: build/busybox-build.log"
+  log "编译 BusyBox (动态，与 OpenSSH 共享 glibc)，日志: build/busybox-build.log"
   make -C "$BB_DIR" defconfig >> "$BBLOG" 2>&1
   sed -i 's/^CONFIG_STATIC=y/# CONFIG_STATIC is not set/' "$BB_DIR/.config"
   make -C "$BB_DIR" -j"$JOBS" >> "$BBLOG" 2>&1 \
@@ -325,11 +325,15 @@ mount -t devtmpfs devtmpfs /dev
 mkdir -p /dev/pts
 mount -t devpts devpts /dev/pts
 # 数据磁盘：挂载 ext4 到 /mnt，并启用 swapfile（页缓存/swap 实验用）
+# swapfile 在 guest 内首次启动时创建，保证块连续（mkfs -d 预置的文件会被 swapon 判为 holes）
 mkdir -p /mnt
 mount -t ext4 /dev/vda /mnt 2>/dev/null
-if [ -f /mnt/swapfile ]; then
-	swapon /mnt/swapfile
+if [ -d /mnt/lost+found ] && [ ! -f /mnt/swapfile ]; then
+	dd if=/dev/zero of=/mnt/swapfile bs=1M count=16 2>/dev/null
+	chmod 600 /mnt/swapfile
+	mkswap /mnt/swapfile >/dev/null 2>&1
 fi
+[ -f /mnt/swapfile ] && swapon /mnt/swapfile 2>/dev/null
 # POSIX 共享内存（shm_open）需要 /dev/shm，cyclictest 依赖它
 mkdir -p /dev/shm
 mount -t tmpfs tmpfs /dev/shm
@@ -341,7 +345,7 @@ mount -t cgroup2 cgroup /sys/fs/cgroup
 echo "+cpu +cpuset +memory +pids" > /sys/fs/cgroup/cgroup.subtree_control
 # 日志落盘：syslogd 接收日志写文件，klogd 转发内核日志
 mkdir -p /var/log
-# lastlog 登录历史：dropbear 登录时会写，缺失会告警，touch 空文件消除告警
+# lastlog 登录历史：sshd 登录时会写，缺失会告警，touch 空文件消除告警
 touch /var/log/lastlog
 syslogd -O /var/log/messages &
 klogd &
@@ -394,10 +398,21 @@ exit 0
 SCRIPT
 chmod +x "$ROOTFS/usr/share/udhcpc/default.script"
 
+# ---------- 5.5 数据磁盘 ----------
+# 页缓存/swap/文件系统实验需要一块独立 ext4 盘；swapfile 由 guest 首次启动时创建
+DISK_IMG="$BUILD_DIR/disk.img"
+if [ ! -f "$DISK_IMG" ]; then
+  log "创建数据盘 build/disk.img (64MB ext4)"
+  rm -f "$DISK_IMG"
+  truncate -s 64M "$DISK_IMG"
+  mkfs.ext4 -q -F "$DISK_IMG"
+fi
+
 # ---------- 6. initramfs ----------
 log "打包 initramfs -> initramfs.cpio.gz"
 ( cd "$ROOTFS" && find . | cpio -o -H newc 2>/dev/null | gzip > "$OUT_INITRAMFS" )
 
 log "完成：内核 Image -> $BUILD_DIR/kernel/Image"
+log "完成：数据盘 -> $DISK_IMG"
 log "完成：initramfs -> $OUT_INITRAMFS"
 log "下一步：在宿主机运行 scripts/run_qemu.sh 启动"
