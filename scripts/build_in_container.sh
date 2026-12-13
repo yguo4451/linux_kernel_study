@@ -305,12 +305,15 @@ HostKey /etc/ssh/ssh_host_ed25519_key
 Subsystem sftp /usr/libexec/sftp-server
 EOF
 
-# 内存实验程序（mem_hog/mlock_demo 等，静态编译进 rootfs）
-if [ -d "$WORK/experiments/memory" ]; then
-  for src in "$WORK/experiments/memory"/*.c; do
-    name="$(basename "$src" .c)"
-    gcc -static -O2 -o "$ROOTFS/usr/bin/$name" "$src" 2>/dev/null \
-      && log "编译实验程序 $name" || true
+# 用户态实验程序（调度/内存/CAN，静态编译进 rootfs）
+EXP_LOG="$BUILD_DIR/experiments-build.log"
+if [ -f "$WORK/experiments/Makefile" ]; then
+  log "编译用户态实验程序（静态链接，日志: build/experiments-build.log）"
+  make -C "$WORK/experiments" -j"$JOBS" >> "$EXP_LOG" 2>&1 \
+    || { tail -20 "$EXP_LOG"; log "警告：部分实验程序编译失败，详见 build/experiments-build.log"; }
+  for bin in pi_demo/pi_demo pi_demo/watch_prio dl_demo/dl_demo cpu_isol/latency_test \
+             memory/mlock_demo memory/huge_mmap memory/mem_hog memory/pagemap_demo; do
+    [ -x "$WORK/experiments/$bin" ] && cp "$WORK/experiments/$bin" "$ROOTFS/usr/bin/$(basename "$bin")"
   done
 fi
 

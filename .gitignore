@@ -24,8 +24,16 @@ modules.order
 # 用户态测试程序编译产物（无扩展名的静态可执行文件）
 experiments/**/*_test
 
+# 实验程序编译产物（源码入 experiments/，二进制不入库）
+/experiments/pi_demo/pi_demo
+/experiments/pi_demo/watch_prio
+/experiments/dl_demo/dl_demo
+/experiments/cpu_isol/latency_test
+/experiments/memory/huge_mmap
+/experiments/memory/mem_hog
+/experiments/memory/mlock_demo
+/experiments/memory/pagemap_demo
+/experiments/can/can_test
+
 # 日志
 *.log
-
-# 实验程序编译产物（源码入 experiments/，二进制不入库）
-/experiments/can/can_test

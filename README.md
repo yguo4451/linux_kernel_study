@@ -53,6 +53,8 @@ telnet 127.0.0.1 2323
 
 > 退出 QEMU：先按 `Ctrl+A`，再按 `X`。
 
+> 安全提示：guest 内 root 为空密码，`run_qemu.sh` 默认只把 2222/2323 绑定到 `127.0.0.1`；确需外部访问时设 `BIND=0.0.0.0`，且仅限隔离的实验网络。
+
 ### 常用构建参数（环境变量）
 
 ```bash
@@ -61,6 +63,9 @@ KERNEL_VERSION=6.12.112 BUSYBOX_VERSION=1.36.1 ./scripts/build.sh
 
 # 调整 QEMU 内存 / 核数 / 端口
 MEM=1G SMP=4 SSH_PORT=2222 ./scripts/run_qemu.sh
+
+# 无 KVM 时显式使用纯模拟；允许局域网访问（慎用）
+ACCEL=tcg CPU=max BIND=0.0.0.0 ./scripts/run_qemu.sh
 ```
 
 ---
@@ -126,6 +131,8 @@ Linux_kernel_study/
 | `module/hello/` | 第一个内核模块（Makefile + hello.c） |
 
 > 内核模块阶段的实验代码由学习者自己编写，AI 只讲解原理与提示，不直接改代码。
+
+> 用户态实验统一构建：`make -C experiments`（静态链接；arm64 容器内直接执行，或宿主机交叉编译 `make -C experiments CC=aarch64-linux-gnu-gcc`）。模块实验进入对应目录 `make`，`KDIR` 可用命令行覆盖（默认容器内 `/tmp/kbuild`）。
 
 ---
 
