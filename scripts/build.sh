@@ -37,5 +37,9 @@ docker run --rm --platform "$PLATFORM" \
   -v "$ROOT_DIR":/work \
   -e KERNEL_VERSION="$KERNEL_VERSION" \
   -e BUSYBOX_VERSION="$BUSYBOX_VERSION" \
+  -e LIBPCAP_VERSION="$LIBPCAP_VERSION" \
+  -e TCPDUMP_VERSION="$TCPDUMP_VERSION" \
+  -e RT_TESTS_VERSION="$RT_TESTS_VERSION" \
+  -e OPENSSH_VERSION="$OPENSSH_VERSION" \
   "$IMAGE_NAME" \
   /work/scripts/build_in_container.sh 2>&1 | tee "$LOG_FILE"
