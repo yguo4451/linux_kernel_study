@@ -70,6 +70,74 @@ ACCEL=tcg CPU=max BIND=0.0.0.0 ./scripts/run_qemu.sh
 
 ---
 
+## 日常使用
+
+### 构建与增量编译
+
+```bash
+./scripts/build.sh                                # 内核/依赖有缓存则跳过，只重建 rootfs + initramfs
+rm -f build/kernel/Image && ./scripts/build.sh    # 强制重编内核
+```
+
+日志：`build/build.log`、`build/kernel-build.log`、`build/experiments-build.log`。
+
+### 从宿主机执行 guest 命令
+
+```bash
+python3 scripts/guest_exec.py 'uname -a'
+python3 scripts/guest_exec.py 'cat /proc/swaps'
+```
+
+### 用户态实验
+
+```bash
+make -C experiments                              # arm64 容器内直接编译
+make -C experiments CC=aarch64-linux-gnu-gcc     # x86 宿主机交叉编译
+```
+
+产物会自动打入 rootfs 的 `/usr/bin`：`pi_demo`、`watch_prio`、`dl_demo`、`latency_test`、`mem_hog`、`mlock_demo`、`huge_mmap`、`pagemap_demo`。
+
+### 内核模块
+
+模块需要内核构建树（`KDIR`，默认 `/tmp/kbuild`）。该目录位于构建容器内，因此要用常驻容器：
+
+```bash
+./scripts/enter_container.sh
+# 容器内首次准备构建树：
+rm -f /work/build/kernel/Image
+/work/scripts/build_in_container.sh      # 生成 /tmp/kbuild 与 Module.symvers
+# 之后编译任意模块：
+make -C /work/experiments/module/hello
+```
+
+复制到 guest 并加载：
+
+```bash
+scp -P 2222 experiments/module/hello/hello.ko root@127.0.0.1:/root/   # 密码直接回车
+ssh -p 2222 root@127.0.0.1
+insmod /root/hello.ko && dmesg | tail && rmmod hello
+```
+
+### 环境变量速查
+
+| 变量 | 默认值 | 说明 |
+|------|--------|------|
+| `KERNEL_VERSION` / `BUSYBOX_VERSION` | `6.12.112` / `1.36.1` | 源码版本 |
+| `LIBPCAP_VERSION` / `TCPDUMP_VERSION` / `RT_TESTS_VERSION` / `OPENSSH_VERSION` | 见 `scripts/versions.env` | 工具版本 |
+| `PLATFORM` | `linux/arm64` | 构建容器平台 |
+| `MEM` / `SMP` / `ISOLCPUS` | `512M` / `4` / `3` | QEMU 内存、核数与隔离核 |
+| `ACCEL` / `CPU` | 自动探测 | `hvf`/`kvm`/`tcg` 及对应 CPU |
+| `SSH_PORT` / `TELNET_PORT` / `BIND` | `2222` / `2323` / `127.0.0.1` | 端口转发 |
+
+### 自检
+
+```bash
+python3 scripts/check_docs.py              # 文档链接与篇数一致性
+shellcheck --severity=error scripts/*.sh   # 脚本静态检查
+```
+
+---
+
 ## 目录结构
 
 ```
