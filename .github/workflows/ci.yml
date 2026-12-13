@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  scripts:
+    name: Shell 脚本检查
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: bash -n
+        run: |
+          for f in scripts/*.sh; do
+            echo "检查 $f"
+            bash -n "$f"
+          done
+      - name: ShellCheck（仅 error 级）
+        run: shellcheck --severity=error scripts/*.sh
+
+  docs:
+    name: 文档一致性
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 链接与篇数检查
+        run: python3 scripts/check_docs.py
