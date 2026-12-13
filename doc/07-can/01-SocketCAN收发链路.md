@@ -45,8 +45,8 @@ CONFIG_CAN_DEV=m
 
 ```bash
 scripts/config --file /tmp/kbuild/.config -m CAN_VCAN -m CAN_VXCAN
-make -C src/linux-6.12.112 O=/tmp/kbuild ARCH=arm64 olddefconfig
-make -C src/linux-6.12.112 O=/tmp/kbuild ARCH=arm64 -j8 modules
+make -C third_party/linux-6.12.112 O=/tmp/kbuild ARCH=arm64 olddefconfig
+make -C third_party/linux-6.12.112 O=/tmp/kbuild ARCH=arm64 -j8 modules
 ```
 
 > **增量编译技巧**：vcan 是 tristate，改成 `=m` 后只需 `make modules`，**不用重编 Image**（Image mtime 不变），几秒钟出 `drivers/net/can/vcan.ko`。前提是 `/tmp/kbuild` 里 `vmlinux.o` 和 `Module.symvers` 还在——没有 `Module.symvers` 会导致 modpost 报 `_printk undefined`。

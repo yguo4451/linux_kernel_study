@@ -40,12 +40,12 @@ argument-hint: "描述你想学习的 Linux 内核主题或当前搭建进度，
 - `scripts/build_in_container.sh`：容器内实际构建逻辑
 - `scripts/run_qemu.sh`：宿主机 QEMU 启动
 - `scripts/Dockerfile`：builder 镜像定义
-- `src/`：内核 + BusyBox 源码；`build/`：Image、rootfs、构建日志；`initramfs.cpio.gz`：根文件系统包
+- `third_party/`：内核 + BusyBox 源码；`build/`：Image、rootfs、构建日志；`initramfs.cpio.gz`：根文件系统包
 - skill `.github/skills/build-linux/` 只保留 SKILL.md + references 文档，脚本引用 `scripts/`
 
 ### 构建流程六步（容器内）
 1. 下载源码（内核走阿里云镜像 `mirrors.aliyun.com/linux-kernel/`，回退 kernel.org）
-2. 解压到容器本地 `/tmp` 再 `cp -a` 回 `src/`（规避挂载盘 tar 竞态）
+2. 解压到容器本地 `/tmp` 再 `cp -a` 回 `third_party/`（规避挂载盘 tar 竞态）
 3. `make O=/tmp/kbuild ARCH=arm64 defconfig` + `make Image`（O= 分离，编译写容器本地盘）
 4. BusyBox 静态编译（`CONFIG_STATIC=y`）
 5. 构建 rootfs + 写 `/init`（挂载 proc/sysfs/devtmpfs/tmpfs + `setsid cttyhack sh`）

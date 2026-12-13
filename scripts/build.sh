@@ -5,6 +5,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+# 三方依赖版本与 sha256 校验清单（可用同名环境变量覆盖，如 KERNEL_VERSION=6.14）
+source "$SCRIPT_DIR/versions.env"
 IMAGE_NAME="build-linux-builder"
 LOG_FILE="$ROOT_DIR/build/build.log"
 
@@ -19,7 +21,7 @@ docker build -q -t "$IMAGE_NAME" "$SCRIPT_DIR"
 echo "==> 在容器内编译内核 + BusyBox + initramfs（日志: build/build.log）"
 docker run --rm \
   -v "$ROOT_DIR":/work \
-  -e KERNEL_VERSION="${KERNEL_VERSION:-6.12.112}" \
-  -e BUSYBOX_VERSION="${BUSYBOX_VERSION:-1.36.1}" \
+  -e KERNEL_VERSION="$KERNEL_VERSION" \
+  -e BUSYBOX_VERSION="$BUSYBOX_VERSION" \
   "$IMAGE_NAME" \
   /work/scripts/build_in_container.sh 2>&1 | tee "$LOG_FILE"

@@ -32,7 +32,7 @@
 ```
 
 设计细节：
-- 源码 tarball 缓存到 `src/`，复用内核/BusyBox 的"先 `/tmp` 解压再 `cp` 回工作区"模式，规避挂载盘 tar 竞态。
+- 源码 tarball 缓存到 `third_party/`，复用内核/BusyBox 的"先 `/tmp` 解压再 `cp` 回工作区"模式，规避挂载盘 tar 竞态。
 - `--without-crypto` 禁用 libcrypto，避免静态链接时拖入 zlib/dl 的依赖链（抓包核心功能不受影响）。
 - 产物 `tcpdump` 作为缓存标志，已存在则跳过重编。
 - `Dockerfile` 里 `flex bison` 已装（原本给内核编译用），libpcap 的 parser 生成依赖现成满足，无需改镜像。
@@ -40,7 +40,7 @@
 ## 验证结果
 
 ```text
-$ file src/tcpdump-4.99.4/tcpdump
+$ file third_party/tcpdump-4.99.4/tcpdump
 ELF 64-bit LSB executable, ARM aarch64, ..., statically linked, ...
 
 $ ls -l build/rootfs/usr/bin/tcpdump

@@ -5,7 +5,7 @@ applyTo:
   - "linux/**"
   - "linux-*/**"
   - "kernel-src/**"
-  - "src/linux/**"
+  - "third_party/linux/**"
 ---
 # Linux 内核源码阅读规范
 

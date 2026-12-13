@@ -2,12 +2,14 @@
 # 在 Linux 容器内执行的构建脚本：编译 arm64 内核 + 静态 BusyBox + 打包 initramfs
 set -euo pipefail
 
-KERNEL_VERSION="${KERNEL_VERSION:-6.12.112}"
-BUSYBOX_VERSION="${BUSYBOX_VERSION:-1.36.1}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# 三方依赖版本与 sha256 校验清单：源码不入库，构建时按此下载
+source "$SCRIPT_DIR/versions.env"
+
 JOBS="$(nproc)"
 ARCH="arm64"
 WORK="/work"
-SRC_DIR="$WORK/src"
+SRC_DIR="$WORK/third_party"
 BUILD_DIR="$WORK/build"
 KBUILD_DIR="/tmp/kbuild"          # 容器本地目录，避免 bind mount 上的慢速写
 KLOG="$BUILD_DIR/kernel-build.log"
@@ -16,6 +18,12 @@ OUT_INITRAMFS="$WORK/initramfs.cpio.gz"
 
 log() { printf '\033[1;32m[build-linux]\033[0m %s\n' "$*"; }
 fail() { printf '\033[1;31m[build-linux]\033[0m %s\n' "$*" >&2; exit 1; }
+# 下载后校验 tarball 完整性（sha256），同时覆盖本地缓存复用场景
+verify_sha256() {
+  local file="$1" expected="$2" actual
+  actual="$(sha256sum "$file" | awk '{print $1}')"
+  [ "$actual" = "$expected" ] || fail "sha256 校验失败: $file（期望 $expected，实际 $actual）"
+}
 
 mkdir -p "$SRC_DIR" "$BUILD_DIR"
 
@@ -30,6 +38,7 @@ if [ ! -f "$KERNEL_DIR/Makefile" ]; then
       || wget -q --timeout=60 "https://cdn.kernel.org/pub/linux/kernel/v${MAJOR}.x/linux-${KERNEL_VERSION}.tar.xz" -O "$TARBALL" \
       || fail "内核下载失败，请手动放入 $TARBALL"
   fi
+  verify_sha256 "$TARBALL" "$KERNEL_SHA256"
   log "解压内核源码（先在容器内 /tmp 解压，再 rsync 回工作区，规避挂载盘 cp 竞态）"
   # 挂载卷上 rm -rf 可能是异步返回的，循环等待目录真正删除干净
   for _ in 1 2 3 4 5; do
@@ -56,6 +65,7 @@ if [ ! -f "$BB_DIR/Makefile" ]; then
     wget -q --timeout=60 "https://busybox.net/downloads/busybox-$BUSYBOX_VERSION.tar.bz2" -O "$TARBALL" \
       || fail "BusyBox 下载失败，请手动放入 $TARBALL"
   fi
+  verify_sha256 "$TARBALL" "$BUSYBOX_SHA256"
   log "解压 BusyBox（先在容器内 /tmp 解压，再复制回工作区）"
   rm -rf "$BB_DIR" /tmp/bb-extract
   mkdir -p /tmp/bb-extract
@@ -65,6 +75,10 @@ if [ ! -f "$BB_DIR/Makefile" ]; then
 fi
 
 # ---------- 3. 编译内核 ----------
+# 清理 in-tree 构建残留：include/generated 是 O= 构建的产物，残留在源码树会 shadow 新鲜生成头
+# （历史教训：残留的旧 autoconf.h 缺 CONFIG_TRACING，导致 mtu3_trace.c/event_inode.c 编译失败）
+rm -rf "$KERNEL_DIR/include/generated"
+
 IMAGE="$KBUILD_DIR/arch/arm64/boot/Image"
 CACHED_IMAGE="$BUILD_DIR/kernel/Image"
 if [ -f "$CACHED_IMAGE" ]; then
@@ -100,6 +114,13 @@ else
     log "启用 CAN/SocketCAN (CONFIG_CAN_VCAN)：defconfig 不含 vcan，QEMU 无真实 CAN 控制器，用虚拟 CAN 实验"
     "$KERNEL_DIR/scripts/config" --file "$KBUILD_DIR/.config" \
       -m CAN -m CAN_RAW -m CAN_DEV -m CAN_VCAN -m CAN_VXCAN
+    log "启用 ftrace (CONFIG_FTRACE)：内核观测，function_graph / irqsoff / sched 事件"
+    log "注意：UPROBE_EVENTS(default y) 会 select UPROBES，而 6.12 arm64 的 uprobes 有 probe_opcode_t 类型冲突；显式关闭 probe-events，ftrace 核心不依赖它们"
+    "$KERNEL_DIR/scripts/config" --file "$KBUILD_DIR/.config" \
+      -e FTRACE -e FUNCTION_TRACER -e FUNCTION_GRAPH_TRACER -e DYNAMIC_FTRACE \
+      -e FTRACE_SYSCALLS -e SCHED_TRACER -e IRQSOFF_TRACER -e PREEMPT_TRACER \
+      -e PREEMPTIRQ_TRACEPOINTS \
+      -d UPROBE_EVENTS -d KPROBE_EVENTS -d FPROBE_EVENTS
     make -C "$KERNEL_DIR" O="$KBUILD_DIR" ARCH=arm64 olddefconfig >> "$KLOG" 2>&1
     log "编译内核 (make Image, -j$JOBS)，日志: build/kernel-build.log"
     make -C "$KERNEL_DIR" O="$KBUILD_DIR" ARCH=arm64 -j"$JOBS" Image >> "$KLOG" 2>&1 \
@@ -127,21 +148,20 @@ if [ ! -f "$BB_DIR/busybox" ]; then
 fi
 
 # ---------- 4.5 编译静态 tcpdump（BusyBox 1.36 已移除 tcpdump，此处源码编译补上） ----------
-LIBPCAP_VERSION="${LIBPCAP_VERSION:-1.10.4}"
-TCPDUMP_VERSION="${TCPDUMP_VERSION:-4.99.4}"
 TCPDUMP_LOG="$BUILD_DIR/tcpdump-build.log"
 LIBPCAP_DIR="$SRC_DIR/libpcap-$LIBPCAP_VERSION"
 TCPDUMP_DIR="$SRC_DIR/tcpdump-$TCPDUMP_VERSION"
 
 fetch_tcpdump_src() {
-  # $1=包名  $2=版本  $3=源码目录（先解压到 /tmp 再 cp 回工作区，规避挂载盘 tar 竞态）
-  local name="$1" ver="$2" dir="$3" tarball="$SRC_DIR/$1-$2.tar.gz"
+  # $1=包名  $2=版本  $3=源码目录  $4=sha256（先解压到 /tmp 再 cp 回工作区，规避挂载盘 tar 竞态）
+  local name="$1" ver="$2" dir="$3" tarball="$SRC_DIR/$1-$2.tar.gz" sha="$4"
   if [ ! -f "$dir/configure" ]; then
     if [ ! -f "$tarball" ]; then
       log "下载 $name $ver"
       wget -q --timeout=60 "https://www.tcpdump.org/release/$name-$ver.tar.gz" -O "$tarball" \
         || fail "$name 下载失败，请手动放入 $tarball"
     fi
+    verify_sha256 "$tarball" "$sha"
     log "解压 $name（先在 /tmp 解压，再复制回工作区）"
     rm -rf "$dir" "/tmp/$name-extract"
     mkdir -p "/tmp/$name-extract"
@@ -151,8 +171,8 @@ fetch_tcpdump_src() {
   fi
 }
 
-fetch_tcpdump_src libpcap "$LIBPCAP_VERSION" "$LIBPCAP_DIR"
-fetch_tcpdump_src tcpdump "$TCPDUMP_VERSION" "$TCPDUMP_DIR"
+fetch_tcpdump_src libpcap "$LIBPCAP_VERSION" "$LIBPCAP_DIR" "$LIBPCAP_SHA256"
+fetch_tcpdump_src tcpdump "$TCPDUMP_VERSION" "$TCPDUMP_DIR" "$TCPDUMP_SHA256"
 
 if [ ! -f "$TCPDUMP_DIR/tcpdump" ]; then
   log "编译静态 libpcap + tcpdump（日志: build/tcpdump-build.log）"
@@ -170,7 +190,6 @@ if [ ! -f "$TCPDUMP_DIR/tcpdump" ]; then
 fi
 
 # ---------- 4.6 编译静态 cyclictest（实时性抖动测量，PREEMPT_RT 验证标配） ----------
-RT_TESTS_VERSION="${RT_TESTS_VERSION:-2.11}"
 RT_DIR="$SRC_DIR/rt-tests-$RT_TESTS_VERSION"
 RT_LOG="$BUILD_DIR/rt-tests-build.log"
 
@@ -181,6 +200,7 @@ if [ ! -f "$RT_DIR/cyclictest" ]; then
     wget -q --timeout=60 "https://www.kernel.org/pub/linux/utils/rt-tests/rt-tests-$RT_TESTS_VERSION.tar.xz" -O "$TARBALL" \
       || fail "rt-tests 下载失败，请手动放入 $TARBALL"
   fi
+  verify_sha256 "$TARBALL" "$RT_TESTS_SHA256"
   log "解压 rt-tests（先在 /tmp 解压，再复制回工作区）"
   rm -rf "$RT_DIR" /tmp/rt-extract
   mkdir -p /tmp/rt-extract
@@ -194,7 +214,6 @@ fi
 
 # ---------- 4.7 编译 OpenSSH（动态链接 glibc，提供 sshd/ssh/scp/sftp） ----------
 # 选 OpenSSH 而非 dropbear：scp/sftp 协议完全兼容（macOS 新版 scp 默认 SFTP，dropbear 不支持）
-OPENSSH_VERSION="${OPENSSH_VERSION:-9.6p1}"
 OPENSSH_DIR="$SRC_DIR/openssh-$OPENSSH_VERSION"
 OPENSSH_LOG="$BUILD_DIR/openssh-build.log"
 
@@ -205,6 +224,7 @@ if [ ! -f "$OPENSSH_DIR/sshd" ]; then
     wget -q --timeout=60 "https://mirrors.tuna.tsinghua.edu.cn/OpenBSD/OpenSSH/portable/openssh-$OPENSSH_VERSION.tar.gz" -O "$TARBALL" \
       || fail "OpenSSH 下载失败，请手动放入 $TARBALL"
   fi
+  verify_sha256 "$TARBALL" "$OPENSSH_SHA256"
   log "解压 OpenSSH（先在 /tmp 解压，再复制回工作区）"
   rm -rf "$OPENSSH_DIR" /tmp/openssh-extract
   mkdir -p /tmp/openssh-extract

@@ -14,7 +14,8 @@
 | [04-scheduling](./04-scheduling/) | 进程调度 | 15 |
 | [05-memory](./05-memory/) | 内存管理 | 21 |
 | [06-module](./06-module/) | 内核模块与驱动 | 22 |
-| [07-can](./07-can/) | CAN 总线与 SocketCAN | 1 |
+| [07-can](./07-can/) | CAN 总线与 SocketCAN | 3 |
+| [08-observability](./08-observability/) | 内核观测与追踪 | 1 |
 
 ## 命名约定
 
@@ -47,6 +48,11 @@
 
 阶段六：CAN 总线（汽车落地，复用 net_device 那条路）
   07-can/01 SocketCAN 收发链路
+  07-can/02 CAN 模块架构（五个 .ko 与源码树对应）
+  07-can/03 CAN 阶段小结（SocketCAN 核心机制）
+
+阶段七：内核观测与追踪（ftrace/perf，动态看内核行为）
+  08-observability/01 ftrace（function_graph / irqsoff）
 ```
 
 > 文件系统（03-filesystem）与工具链补强（01-build/03、04）是在主线中"随用随学"穿插进来的，按需查阅即可。
@@ -177,5 +183,13 @@
 | 编号 | 文档 | 内容 |
 |------|------|------|
 | 01 | [SocketCAN 收发链路](./07-can/01-SocketCAN收发链路.md) | vcan 配置（defconfig 无 VCAN）、`write()→raw_sendmsg→can_send→netif_rx→can_rcv→can_rcv_filter→raw_rcv` 全链路、`ETH_P_CAN` 包类型注册、`recv_own_msgs` 默认关闭坑、核心模拟 vs 驱动 echo 两条回环、`/proc/net/can/*` 观测 |
+| 02 | [CAN 模块架构](./07-can/02-CAN模块架构.md) | 五个 .ko 与源码树对应（Makefile 入手）、协议层 `net/can/` vs 设备层 `drivers/net/can/`、`can_proto`/`can_dev_rcv_lists`/`can_priv` 三大结构、`can_init`/`raw_module_init` 加载流程、收发跨模块跳转 |
+| 03 | [CAN 阶段小结](./07-can/03-CAN阶段小结.md) | SocketCAN 核心机制收尾：知识地图、收发链路总图、过滤分发速查、API 速查、实测数字总表、踩坑清单、能力自检、缺口清单（后续 CAN FD/位时序/真实控制器） |
+
+### 08-observability · 内核观测与追踪
+
+| 编号 | 文档 | 内容 |
+|------|------|------|
+| 01 | [ftrace 内核观测](./08-observability/01-ftrace.md) | 开 ftrace 的两个构建坑（UPROBE_EVENTS select UPROBES、in-tree 残留 include/generated）、`/sys/kernel/debug/tracing` 接口、9 个 tracer 分类、function_graph 叶子/嵌套两种视图、`+` 标记耗时分级、irqsoff 实时延迟与 QEMU 污染、open 调用链动态实测 |
 
 > 后续教学新增的文档，放入对应子目录并同步更新本表。

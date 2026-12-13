@@ -26,7 +26,7 @@
 
 ## 源码关键点：BusyBox 为什么没有 -s
 
-`src/busybox-1.36.1/networking/netstat.c` 的 config 段只有三个选项：
+`third_party/busybox-1.36.1/networking/netstat.c` 的 config 段只有三个选项：
 
 ```c
 //config:config NETSTAT

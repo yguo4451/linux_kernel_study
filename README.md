@@ -70,7 +70,7 @@ Linux_kernel_study/
 ├── doc/            # 学习笔记（按子系统分目录，见下方导航）
 ├── experiments/    # 动手实验源码（C）
 ├── scripts/        # 构建 / 运行 / 工具脚本
-├── src/            # 下载的内核与工具链源码（git 忽略，不入库）
+├── third_party/    # 下载的内核与工具链源码（git 忽略，不入库）
 ├── build/          # 构建产物（git 忽略，不入库）
 │   ├── kernel/Image        # 编译出的内核镜像
 │   ├── rootfs/             # 根文件系统
@@ -128,8 +128,8 @@ Linux_kernel_study/
 
 `build.sh` 在容器内完成六步：
 
-1. 下载源码（内核走阿里云镜像，回退 kernel.org）
-2. 解压到容器 `/tmp`，再 `cp -a` 回 `src/`（规避挂载盘 tar 竞态）
+1. 读取 `scripts/versions.env` 版本清单，按需下载源码并 sha256 校验（内核走阿里云镜像，回退 kernel.org）
+2. 解压到容器 `/tmp`，再 `cp -a` 回 `third_party/`（规避挂载盘 tar 竞态）
 3. `make O=/tmp/kbuild ARCH=arm64 defconfig` + `make Image`
 4. BusyBox 静态/动态编译
 5. 构建 rootfs + 写 `/init`（挂载虚拟文件系统 + 启动 sshd/telnetd）
@@ -142,10 +142,19 @@ Linux_kernel_study/
 ## Git 说明
 
 - 已纳入版本管理的内容：`doc/`、`experiments/`、`scripts/`、`.github/`、`README.md`
-- 已忽略的内容：`src/`（3.5G 源码）、`build/`（构建产物）、`initramfs.cpio.gz`、内核模块编译产物（`*.o` `*.ko` 等），见 `.gitignore`
+- 已忽略的内容：`third_party/`（三方源码，体积巨大）、`build/`（构建产物）、`initramfs.cpio.gz`、内核模块编译产物（`*.o` `*.ko` 等），见 `.gitignore`
 
 日常提交：
 
 ```bash
 git add -A && git commit -m "说明" && git push
 ```
+
+## 迁移到新机器
+
+三方源码不入库，版本与 sha256 校验清单在 `scripts/versions.env`，构建时自动下载：
+
+1. **有网（推荐）**：`git clone` 后直接 `./scripts/build.sh`，脚本按清单从阿里云/kernel.org/清华等镜像下载源码。
+2. **离线**：把本机 `third_party/` 目录（内含已下载的 tarball 缓存）随仓库一起拷贝到新机器，脚本检测到缓存会跳过下载。
+
+> 无论哪种方式，下载/复用缓存时都会做 sha256 完整性校验。

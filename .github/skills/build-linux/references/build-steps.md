@@ -20,7 +20,7 @@
 ## 构建流程六步（容器内总览）
 
 1. 下载源码（内核走阿里云镜像 `mirrors.aliyun.com/linux-kernel/`，回退 kernel.org）
-2. 解压到容器本地 `/tmp` 再 `cp -a` 回 `src/`（规避挂载盘 tar 竞态）
+2. 解压到容器本地 `/tmp` 再 `cp -a` 回 `third_party/`（规避挂载盘 tar 竞态）
 3. `make O=/tmp/kbuild ARCH=arm64 defconfig` + `make Image`
 4. BusyBox 静态编译（`CONFIG_STATIC=y`）
 5. 构建 rootfs + 写 `/init`（挂载 proc/sysfs/devtmpfs/tmpfs + `setsid cttyhack sh`）

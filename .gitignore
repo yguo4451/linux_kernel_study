@@ -4,8 +4,8 @@
 # 编辑器配置
 .vscode/
 
-# 下载的第三方源码与压缩包（体积巨大，不纳入版本管理）
-/src/
+# 第三方源码（体积巨大，构建时按 scripts/versions.env 下载，不入库）
+/third_party/
 
 # 构建产物
 /build/
