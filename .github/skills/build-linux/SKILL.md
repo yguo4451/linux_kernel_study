@@ -1,6 +1,6 @@
 ---
 name: build-linux
-description: 'Build and boot a minimal Linux system from scratch: compile an arm64 kernel inside Docker, build a static BusyBox root filesystem, package an initramfs, and boot it in QEMU. Use when the user wants to build Linux from 0 to 1, create a bootable minimal Linux, or practice kernel experiments in QEMU/Docker.'
+description: 'Build and boot a minimal Linux system from scratch: compile an arm64 kernel inside Docker, build a dynamic BusyBox root filesystem, package an initramfs, and boot it in QEMU. Use when the user wants to build Linux from 0 to 1, create a bootable minimal Linux, or practice kernel experiments in QEMU/Docker.'
 argument-hint: '目标架构或内核版本，例如：arm64 + 内核 6.6 LTS'
 user-invocable: true
 ---
@@ -12,6 +12,8 @@ user-invocable: true
 ## 为什么用 Docker
 
 Apple Silicon 的宿主机 `gcc` 实为 Apple clang，无法编译 Linux 内核；且宿主机为 arm64，目标也是 arm64。因此在 Linux 容器内用 GNU 工具链原生编译 arm64 内核，再交给宿主机 QEMU 启动。
+
+Linux x86_64 宿主机同样可用：安装 `qemu-user-static` + `binfmt-support` 后，`build.sh` 会自动以 `linux/arm64` 平台运行容器（qemu-user 透明翻译），脚本内的编译逻辑无需改动。
 
 ## 何时使用
 
@@ -34,14 +36,17 @@ Apple Silicon 的宿主机 `gcc` 实为 Apple clang，无法编译 Linux 内核�
 
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
-| `KERNEL_VERSION` | `6.6.44` | 内核版本 |
+| `KERNEL_VERSION` | `6.12.112` | 内核版本 |
 | `BUSYBOX_VERSION` | `1.36.1` | BusyBox 版本 |
 | `MEM` | `512M` | QEMU 内存大小 |
-| `CPU` | `cortex-a53` | QEMU 模拟的 CPU |
+| `ACCEL` | 自动探测 | QEMU 加速器：`hvf`（macOS）/ `kvm` / `tcg` |
+| `CPU` | 随 `ACCEL` | `host`（hvf/kvm）或 `max`（tcg） |
+| `PLATFORM` | `linux/arm64` | Docker 构建平台，x86_64 宿主靠 binfmt 运行 |
 
 ## 产物
 
 - `build/kernel/Image`：内核镜像（arm64）
 - `build/kernel/.config`：内核配置
 - `build/rootfs/`：根文件系统内容
+- `build/disk.img`：64MB ext4 数据盘（页缓存/swap 实验）
 - `initramfs.cpio.gz`：打包好的 initramfs

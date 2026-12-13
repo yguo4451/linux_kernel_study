@@ -18,12 +18,14 @@
 
 | 项 | 说明 |
 |----|------|
-| 宿主机 | macOS（Apple Silicon / arm64） |
-| Docker | Docker Desktop（编译在容器内完成，绕开 Apple clang） |
-| QEMU | `brew install qemu`，提供 `qemu-system-aarch64` |
+| 宿主机 | macOS（Apple Silicon / arm64）或 Linux（x86_64 / arm64） |
+| Docker | Docker Desktop（macOS）或 `docker.io` + `docker-buildx`（Linux）；编译在容器内完成，绕开 Apple clang |
+| QEMU | macOS `brew install qemu`；Ubuntu `apt install qemu-system-arm qemu-utils` |
 | Git | 仓库管理（可选） |
 
-> 为什么用 Docker：macOS 自带的 `gcc` 是 Apple clang，无法编译 Linux 内核；Docker 内 Ubuntu 22.04 使用 GNU gcc，且 arm64 原生运行不模拟。
+> 为什么用 Docker：macOS 自带的 `gcc` 是 Apple clang，无法编译 Linux 内核；Docker 内 Ubuntu 22.04 使用 GNU gcc。
+
+> 产物始终是 arm64：arm64 宿主机原生编译；x86_64 宿主机通过 `qemu-user` binfmt 透明运行 arm64 容器（`build.sh` 自动使用 `linux/arm64` 平台）。Linux 宿主机无 KVM 时 `run_qemu.sh` 自动回退到 `tcg`，也可显式指定 `ACCEL=tcg CPU=max`。
 
 ---
 
@@ -86,7 +88,8 @@ Linux_kernel_study/
 |------|------|----------|
 | `scripts/build.sh` | 构建入口：build Docker 镜像 + 容器内编译 | 宿主机 |
 | `scripts/build_in_container.sh` | 容器内实际构建逻辑（六步） | 容器内 |
-| `scripts/run_qemu.sh` | QEMU 启动最小系统 | 宿主机 |
+| `scripts/versions.env` | 三方依赖版本与 sha256 校验清单 | 宿主机 / 容器内 |
+| `scripts/run_qemu.sh` | QEMU 启动最小系统（自动选择 hvf/kvm/tcg） | 宿主机 |
 | `scripts/enter_container.sh` | 进入常驻容器 `linux-builder` | 宿主机 |
 | `scripts/guest_exec.py` | 从宿主机执行 guest 内命令（走 telnet 通道） | 宿主机 |
 | `scripts/netstat_stat.sh` | 模拟 `netstat -s`（解析 `/proc/net/snmp`） | guest 内 |
@@ -104,7 +107,9 @@ Linux_kernel_study/
 | `03-filesystem/` | 文件系统（VFS、ext4、procfs、sysfs、pstore） | 11 |
 | `04-scheduling/` | 进程调度（CFS → EEVDF → RT → PREEMPT_RT） | 15 |
 | `05-memory/` | 内存管理（Buddy → 页表 → 回收 → CMA/DMA-BUF/zram） | 21 |
-| `06-module/` | 内核模块与驱动 | 1 |
+| `06-module/` | 内核模块与驱动（字符设备 → platform → 并发 → 排查） | 22 |
+| `07-can/` | CAN 总线与 SocketCAN（收发链路 → 模块架构 → 阶段小结） | 3 |
+| `08-observability/` | 内核观测与追踪（ftrace） | 1 |
 
 完整索引与学习路线见 [`doc/README.md`](doc/README.md)。
 
@@ -129,10 +134,10 @@ Linux_kernel_study/
 `build.sh` 在容器内完成六步：
 
 1. 读取 `scripts/versions.env` 版本清单，按需下载源码并 sha256 校验（内核走阿里云镜像，回退 kernel.org）
-2. 解压到容器 `/tmp`，再 `cp -a` 回 `third_party/`（规避挂载盘 tar 竞态）
+2. 解压到容器 `/tmp`，再 `rsync -a` 回 `third_party/`（规避挂载盘 tar 竞态）
 3. `make O=/tmp/kbuild ARCH=arm64 defconfig` + `make Image`
-4. BusyBox 静态/动态编译
-5. 构建 rootfs + 写 `/init`（挂载虚拟文件系统 + 启动 sshd/telnetd）
+4. BusyBox **动态**编译（与 OpenSSH 共享 glibc，根文件系统只复制所需 `.so`）
+5. 构建 rootfs + 写 `/init`（挂载虚拟文件系统 + 启动 sshd/telnetd + 创建数据盘 `build/disk.img`）
 6. `find | cpio -H newc | gzip` → `initramfs.cpio.gz`
 
 技术要点与踩坑记录详见 `doc/01-build/` 与 `scripts/build_in_container.sh` 注释。

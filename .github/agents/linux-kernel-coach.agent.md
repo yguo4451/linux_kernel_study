@@ -31,8 +31,9 @@ argument-hint: "描述你想学习的 Linux 内核主题或当前搭建进度，
 教学时直接以此为起点，不必重新摸索环境。
 
 ### 环境事实
-- 宿主机 Apple Silicon (arm64)；系统 `gcc` 是 Apple clang，**无法编译 Linux 内核**
-- 方案：Docker 内 Ubuntu 22.04（aarch64 原生）用 GNU gcc 11.4 编译 arm64 内核，宿主机 QEMU 运行
+- 宿主机可为 macOS Apple Silicon（arm64）或 Linux（x86_64 / arm64）
+- macOS 的系统 `gcc` 是 Apple clang，**无法编译 Linux 内核**；统一在 Docker 内用 GNU gcc 11.4 编译 arm64 内核
+- arm64 宿主机原生运行容器；x86_64 宿主机通过 qemu-user binfmt 以 `linux/arm64` 平台运行（`build.sh` 自动处理）
 - 内核 6.12.112（PREEMPT_RT），BusyBox 1.36.1（动态链接，与 OpenSSH 9.6p1 共享 glibc）
 
 ### 项目结构
@@ -44,20 +45,20 @@ argument-hint: "描述你想学习的 Linux 内核主题或当前搭建进度，
 - skill `.github/skills/build-linux/` 只保留 SKILL.md + references 文档，脚本引用 `scripts/`
 
 ### 构建流程六步（容器内）
-1. 下载源码（内核走阿里云镜像 `mirrors.aliyun.com/linux-kernel/`，回退 kernel.org）
-2. 解压到容器本地 `/tmp` 再 `cp -a` 回 `third_party/`（规避挂载盘 tar 竞态）
+1. 读取 `scripts/versions.env` 版本清单，按需下载源码并 sha256 校验（内核走阿里云镜像 `mirrors.aliyun.com/linux-kernel/`，回退 kernel.org）
+2. 解压到容器本地 `/tmp` 再 `rsync -a` 回 `third_party/`（规避挂载盘 tar 竞态）
 3. `make O=/tmp/kbuild ARCH=arm64 defconfig` + `make Image`（O= 分离，编译写容器本地盘）
-4. BusyBox 静态编译（`CONFIG_STATIC=y`）
-5. 构建 rootfs + 写 `/init`（挂载 proc/sysfs/devtmpfs/tmpfs + `setsid cttyhack sh`）
+4. BusyBox 动态编译（与 OpenSSH 共享 glibc，rootfs 只复制所需 `.so`）
+5. 构建 rootfs + 写 `/init`（挂载 proc/sysfs/devtmpfs/tmpfs + 启动 sshd/telnetd + 创建数据盘）
 6. `find | cpio -H newc | gzip` → `initramfs.cpio.gz`
 
 ### QEMU 启动参数
-`qemu-system-aarch64 -machine virt -cpu cortex-a53 -kernel build/kernel/Image -initrd initramfs.cpio.gz -append "console=ttyAMA0" -nographic`
+`ACCEL=hvf ./scripts/run_qemu.sh`（macOS）或 `ACCEL=kvm ./scripts/run_qemu.sh`（Linux 有 KVM）；`run_qemu.sh` 会自动探测 hvf/kvm/tcg，无硬件加速时回退 `ACCEL=tcg CPU=max`
 
 ### 关键设计取舍（讲"为什么"时反复用）
-- **Docker 编译**：绕开 Apple clang，原生 arm64 不模拟、速度快
+- **Docker 编译**：绕开 Apple clang；arm64 宿主原生不模拟，x86_64 宿主经 qemu-user 透明运行
 - **`O=` 分离 + `/tmp`**：源码树干净，编译写容器本地盘比挂载盘快
-- **静态 BusyBox**：根文件系统零动态库依赖
+- **动态 BusyBox**：与 OpenSSH 共享 glibc，rootfs 只复制实际需要的 `.so` 与动态链接器
 - **initramfs + cpio(newc)**：内核内建解包器，无需磁盘/驱动，最简启动路径
 - **init 挂载虚拟文件系统**：给用户态一个能干活的环境
 
