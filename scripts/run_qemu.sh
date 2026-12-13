@@ -9,11 +9,19 @@ INITRAMFS="${INITRAMFS:-$ROOT_DIR/initramfs.cpio.gz}"
 MEM="${MEM:-512M}"
 SMP="${SMP:-4}"
 ISOLCPUS="${ISOLCPUS:-3}"
-# 加速器自动探测：macOS 用 hvf，Linux 有 /dev/kvm 用 kvm，否则回退 tcg
+# 加速器自动探测：KVM/HVF 只能加速同架构 guest（本项目 guest 固定 arm64）
+# - arm64 宿主：macOS 用 hvf；Linux 有 /dev/kvm 用 kvm；否则 tcg
+# - 非 arm64 宿主（如 x86_64）：无法硬件加速 arm64 guest，只能 tcg
+HOST_ARCH="$(uname -m)"
 if [ -z "${ACCEL:-}" ]; then
-  case "$(uname -s)" in
-    Darwin) ACCEL=hvf ;;
-    *) if [ -e /dev/kvm ]; then ACCEL=kvm; else ACCEL=tcg; fi ;;
+  case "$HOST_ARCH" in
+    arm64|aarch64)
+      case "$(uname -s)" in
+        Darwin) ACCEL=hvf ;;
+        *) if [ -e /dev/kvm ]; then ACCEL=kvm; else ACCEL=tcg; fi ;;
+      esac
+      ;;
+    *) ACCEL=tcg ;;
   esac
 fi
 # CPU 随加速器：硬件加速用 host，纯软件模拟用 max

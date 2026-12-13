@@ -53,7 +53,7 @@ argument-hint: "描述你想学习的 Linux 内核主题或当前搭建进度，
 6. `find | cpio -H newc | gzip` → `initramfs.cpio.gz`
 
 ### QEMU 启动参数
-`ACCEL=hvf ./scripts/run_qemu.sh`（macOS）或 `ACCEL=kvm ./scripts/run_qemu.sh`（Linux 有 KVM）；`run_qemu.sh` 会自动探测 hvf/kvm/tcg，无硬件加速时回退 `ACCEL=tcg CPU=max`
+`ACCEL=hvf ./scripts/run_qemu.sh`（arm64 macOS）或 `ACCEL=kvm ./scripts/run_qemu.sh`（arm64 Linux 且有 KVM）；`run_qemu.sh` 会自动探测，但 KVM/HVF 只能加速同架构 guest，x86_64 宿主跑 arm64 guest 只能 `ACCEL=tcg CPU=max`
 
 ### 关键设计取舍（讲"为什么"时反复用）
 - **Docker 编译**：绕开 Apple clang；arm64 宿主原生不模拟，x86_64 宿主经 qemu-user 透明运行

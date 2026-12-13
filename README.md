@@ -25,7 +25,7 @@
 
 > 为什么用 Docker：macOS 自带的 `gcc` 是 Apple clang，无法编译 Linux 内核；Docker 内 Ubuntu 22.04 使用 GNU gcc。
 
-> 产物始终是 arm64：arm64 宿主机原生编译；x86_64 宿主机通过 `qemu-user` binfmt 透明运行 arm64 容器（`build.sh` 自动使用 `linux/arm64` 平台）。Linux 宿主机无 KVM 时 `run_qemu.sh` 自动回退到 `tcg`，也可显式指定 `ACCEL=tcg CPU=max`。
+> 产物始终是 arm64：arm64 宿主机原生编译；x86_64 宿主机通过 `qemu-user` binfmt 透明运行 arm64 容器（`build.sh` 自动使用 `linux/arm64` 平台）。KVM/HVF 只能加速**同架构** guest：arm64 宿主可用 `hvf`/`kvm`，x86_64 宿主运行 arm64 guest 只能走 `tcg`。
 
 ---
 
@@ -126,7 +126,7 @@ insmod /root/hello.ko && dmesg | tail && rmmod hello
 | `LIBPCAP_VERSION` / `TCPDUMP_VERSION` / `RT_TESTS_VERSION` / `OPENSSH_VERSION` | 见 `scripts/versions.env` | 工具版本 |
 | `PLATFORM` | `linux/arm64` | 构建容器平台 |
 | `MEM` / `SMP` / `ISOLCPUS` | `512M` / `4` / `3` | QEMU 内存、核数与隔离核 |
-| `ACCEL` / `CPU` | 自动探测 | `hvf`/`kvm`/`tcg` 及对应 CPU |
+| `ACCEL` / `CPU` | 自动探测 | 仅 arm64 宿主可用 `hvf`/`kvm`；x86_64 宿主为 `tcg` |
 | `SSH_PORT` / `TELNET_PORT` / `BIND` | `2222` / `2323` / `127.0.0.1` | 端口转发 |
 
 ### 自检
@@ -162,7 +162,7 @@ Linux_kernel_study/
 | `scripts/build.sh` | 构建入口：build Docker 镜像 + 容器内编译 | 宿主机 |
 | `scripts/build_in_container.sh` | 容器内实际构建逻辑（六步） | 容器内 |
 | `scripts/versions.env` | 三方依赖版本与 sha256 校验清单 | 宿主机 / 容器内 |
-| `scripts/run_qemu.sh` | QEMU 启动最小系统（自动选择 hvf/kvm/tcg） | 宿主机 |
+| `scripts/run_qemu.sh` | QEMU 启动最小系统（arm64 宿主自动选 hvf/kvm，否则 tcg） | 宿主机 |
 | `scripts/enter_container.sh` | 进入常驻容器 `linux-builder` | 宿主机 |
 | `scripts/guest_exec.py` | 从宿主机执行 guest 内命令（走 telnet 通道） | 宿主机 |
 | `scripts/netstat_stat.sh` | 模拟 `netstat -s`（解析 `/proc/net/snmp`） | guest 内 |

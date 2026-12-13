@@ -95,7 +95,7 @@ qemu-system-aarch64 \
   -nographic -m 512M
 ```
 
-`run_qemu.sh` 会自动探测加速器：macOS 用 `hvf`，Linux 有 `/dev/kvm` 用 `kvm`，否则回退 `tcg`（此时 `CPU` 自动改为 `max`）。
+`run_qemu.sh` 会自动探测加速器：仅 arm64 宿主可硬件加速（macOS 用 `hvf`，Linux 有 `/dev/kvm` 用 `kvm`）；x86_64 宿主运行 arm64 guest 只能 `tcg`（此时 `CPU` 自动改为 `max`）。
 
 arm64 的 `-machine virt` 串口是 `ttyAMA0`；x86 的 `-kernel` 用 bzImage，arm64 用 `Image`。
 

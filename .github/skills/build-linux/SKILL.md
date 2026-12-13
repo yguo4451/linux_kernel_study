@@ -39,7 +39,7 @@ Linux x86_64 宿主机同样可用：安装 `qemu-user-static` + `binfmt-support
 | `KERNEL_VERSION` | `6.12.112` | 内核版本 |
 | `BUSYBOX_VERSION` | `1.36.1` | BusyBox 版本 |
 | `MEM` | `512M` | QEMU 内存大小 |
-| `ACCEL` | 自动探测 | QEMU 加速器：`hvf`（macOS）/ `kvm` / `tcg` |
+| `ACCEL` | 自动探测 | QEMU 加速器：arm64 宿主 `hvf`/`kvm`，其他宿主只能 `tcg` |
 | `CPU` | 随 `ACCEL` | `host`（hvf/kvm）或 `max`（tcg） |
 | `PLATFORM` | `linux/arm64` | Docker 构建平台，x86_64 宿主靠 binfmt 运行 |
 
