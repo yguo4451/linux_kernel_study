@@ -32,9 +32,9 @@ argument-hint: "描述你想学习的 Linux 内核主题或当前搭建进度，
 
 ### 环境事实
 - 宿主机可为 macOS Apple Silicon（arm64）或 Linux（x86_64 / arm64）
-- macOS 的系统 `gcc` 是 Apple clang，**无法编译 Linux 内核**；统一在 Docker 内用 GNU gcc 11.4 编译 arm64 内核
-- arm64 宿主机原生运行容器；x86_64 宿主机通过 qemu-user binfmt 以 `linux/arm64` 平台运行（`build.sh` 自动处理）
-- 内核 6.12.112（PREEMPT_RT），BusyBox 1.36.1（动态链接，与 OpenSSH 9.6p1 共享 glibc）
+- 目标架构随宿主：macOS → arm64，Linux x86_64 → x86_64（`GUEST_ARCH` 可覆盖）
+- macOS 的系统 `gcc` 是 Apple clang，**无法编译 Linux 内核**；统一在 Docker 内用 GNU gcc 11.4 编译，容器平台与目标架构一致
+- 内核版本 6.12.112（PREEMPT_RT），BusyBox 1.36.1（动态链接，与 OpenSSH 9.6p1 共享 glibc）
 
 ### 项目结构
 - `scripts/build.sh`：docker build + docker run 入口
@@ -47,16 +47,16 @@ argument-hint: "描述你想学习的 Linux 内核主题或当前搭建进度，
 ### 构建流程六步（容器内）
 1. 读取 `scripts/versions.env` 版本清单，按需下载源码并 sha256 校验（内核走阿里云镜像 `mirrors.aliyun.com/linux-kernel/`，回退 kernel.org）
 2. 解压到容器本地 `/tmp` 再 `rsync -a` 回 `third_party/`（规避挂载盘 tar 竞态）
-3. `make O=/tmp/kbuild ARCH=arm64 defconfig` + `make Image`（O= 分离，编译写容器本地盘）
+3. `make O=/tmp/kbuild ARCH=<arm64|x86_64> defconfig` + `make Image`/`bzImage`（O= 分离，编译写容器本地盘）
 4. BusyBox 动态编译（与 OpenSSH 共享 glibc，rootfs 只复制所需 `.so`）
 5. 构建 rootfs + 写 `/init`（挂载 proc/sysfs/devtmpfs/tmpfs + 启动 sshd/telnetd + 创建数据盘）
 6. `find | cpio -H newc | gzip` → `initramfs.cpio.gz`
 
 ### QEMU 启动参数
-`ACCEL=hvf ./scripts/run_qemu.sh`（arm64 macOS）或 `ACCEL=kvm ./scripts/run_qemu.sh`（arm64 Linux 且有 KVM）；`run_qemu.sh` 会自动探测，但 KVM/HVF 只能加速同架构 guest，x86_64 宿主跑 arm64 guest 只能 `ACCEL=tcg CPU=max`
+`run_qemu.sh` 按目标架构自动选择：macOS→arm64（`virt`/`ttyAMA0`/`hvf`），Linux x86_64→x86_64（`q35`/`ttyS0`/`kvm` 或 `tcg`）；硬件加速要求宿主与 guest 同架构
 
 ### 关键设计取舍（讲"为什么"时反复用）
-- **Docker 编译**：绕开 Apple clang；arm64 宿主原生不模拟，x86_64 宿主经 qemu-user 透明运行
+- **Docker 编译**：绕开 Apple clang；容器平台与目标架构一致（macOS arm64，Linux x86_64）
 - **`O=` 分离 + `/tmp`**：源码树干净，编译写容器本地盘比挂载盘快
 - **动态 BusyBox**：与 OpenSSH 共享 glibc，rootfs 只复制实际需要的 `.so` 与动态链接器
 - **initramfs + cpio(newc)**：内核内建解包器，无需磁盘/驱动，最简启动路径

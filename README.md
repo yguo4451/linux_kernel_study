@@ -20,12 +20,18 @@
 |----|------|
 | 宿主机 | macOS（Apple Silicon / arm64）或 Linux（x86_64 / arm64） |
 | Docker | Docker Desktop（macOS）或 `docker.io` + `docker-buildx`（Linux）；编译在容器内完成，绕开 Apple clang |
-| QEMU | macOS `brew install qemu`；Ubuntu `apt install qemu-system-arm qemu-utils` |
+| QEMU | macOS `brew install qemu`；Ubuntu `apt install qemu-system-arm qemu-system-x86 qemu-utils` |
 | Git | 仓库管理（可选） |
 
 > 为什么用 Docker：macOS 自带的 `gcc` 是 Apple clang，无法编译 Linux 内核；Docker 内 Ubuntu 22.04 使用 GNU gcc。
 
-> 产物始终是 arm64：arm64 宿主机原生编译；x86_64 宿主机通过 `qemu-user` binfmt 透明运行 arm64 容器（`build.sh` 自动使用 `linux/arm64` 平台）。KVM/HVF 只能加速**同架构** guest：arm64 宿主可用 `hvf`/`kvm`，x86_64 宿主运行 arm64 guest 只能走 `tcg`。
+> 目标架构随宿主自动选择：**macOS → arm64，Linux x86_64 → x86_64**（可用 `GUEST_ARCH=arm64|x86_64` 覆盖）。容器平台与目标架构一致，在对应架构容器内原生编译。
+>
+> - macOS（Apple Silicon）：arm64 guest，QEMU 用 `hvf`
+> - Linux x86_64：x86_64 guest，原生编译，QEMU 用 `kvm`（有 `/dev/kvm` 时）或 `tcg`
+> - 非 arm64 宿主强制 `GUEST_ARCH=arm64`：需要 qemu-user binfmt，且 QEMU 只能 `tcg`
+>
+> KVM/HVF 只能加速**同架构** guest。
 
 ---
 
@@ -60,6 +66,9 @@ telnet 127.0.0.1 2323
 ```bash
 # 指定内核 / BusyBox 版本（默认 6.12.112 / 1.36.1）
 KERNEL_VERSION=6.12.112 BUSYBOX_VERSION=1.36.1 ./scripts/build.sh
+
+# 指定目标架构（默认：macOS arm64 / Linux x86_64）
+GUEST_ARCH=arm64 ./scripts/build.sh
 
 # 调整 QEMU 内存 / 核数 / 端口
 MEM=1G SMP=4 SSH_PORT=2222 ./scripts/run_qemu.sh
@@ -104,7 +113,7 @@ make -C experiments CC=aarch64-linux-gnu-gcc     # x86 宿主机交叉编译
 ```bash
 ./scripts/enter_container.sh
 # 容器内首次准备构建树：
-rm -f /work/build/kernel/Image
+rm -f /work/build/kernel/Image /work/build/kernel/bzImage
 /work/scripts/build_in_container.sh      # 生成 /tmp/kbuild 与 Module.symvers
 # 之后编译任意模块：
 make -C /work/experiments/module/hello
@@ -124,7 +133,8 @@ insmod /root/hello.ko && dmesg | tail && rmmod hello
 |------|--------|------|
 | `KERNEL_VERSION` / `BUSYBOX_VERSION` | `6.12.112` / `1.36.1` | 源码版本 |
 | `LIBPCAP_VERSION` / `TCPDUMP_VERSION` / `RT_TESTS_VERSION` / `OPENSSH_VERSION` | 见 `scripts/versions.env` | 工具版本 |
-| `PLATFORM` | `linux/arm64` | 构建容器平台 |
+| `GUEST_ARCH` | 随宿主：macOS→arm64，Linux x86_64→x86_64 | 目标架构 |
+| `PLATFORM` | 随 `GUEST_ARCH`（`linux/arm64` / `linux/amd64`） | 构建容器平台 |
 | `MEM` / `SMP` / `ISOLCPUS` | `512M` / `4` / `3` | QEMU 内存、核数与隔离核 |
 | `ACCEL` / `CPU` | 自动探测 | 仅 arm64 宿主可用 `hvf`/`kvm`；x86_64 宿主为 `tcg` |
 | `SSH_PORT` / `TELNET_PORT` / `BIND` | `2222` / `2323` / `127.0.0.1` | 端口转发 |
@@ -147,7 +157,7 @@ Linux_kernel_study/
 ├── scripts/        # 构建 / 运行 / 工具脚本
 ├── third_party/    # 下载的内核与工具链源码（git 忽略，不入库）
 ├── build/          # 构建产物（git 忽略，不入库）
-│   ├── kernel/Image        # 编译出的内核镜像
+│   ├── kernel/Image|bzImage # 编译出的内核镜像（arm64 / x86_64）
 │   ├── rootfs/             # 根文件系统
 │   └── disk.img            # 数据磁盘（可 mount 到 /mnt 做实验）
 └── initramfs.cpio.gz       # initramfs 包（git 忽略）
@@ -210,7 +220,7 @@ Linux_kernel_study/
 
 1. 读取 `scripts/versions.env` 版本清单，按需下载源码并 sha256 校验（内核走阿里云镜像，回退 kernel.org）
 2. 解压到容器 `/tmp`，再 `rsync -a` 回 `third_party/`（规避挂载盘 tar 竞态）
-3. `make O=/tmp/kbuild ARCH=arm64 defconfig` + `make Image`
+3. `make O=/tmp/kbuild ARCH=<arm64|x86_64> defconfig` + `make Image`（arm64）或 `make bzImage`（x86_64）
 4. BusyBox **动态**编译（与 OpenSSH 共享 glibc，根文件系统只复制所需 `.so`）
 5. 构建 rootfs + 写 `/init`（挂载虚拟文件系统 + 启动 sshd/telnetd + 创建数据盘 `build/disk.img`）
 6. `find | cpio -H newc | gzip` → `initramfs.cpio.gz`
