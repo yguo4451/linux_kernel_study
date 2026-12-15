@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 在 Linux 容器内执行的构建脚本：编译 arm64 内核 + 动态 BusyBox + 打包 initramfs
+# 在 Linux 容器内执行的构建脚本：编译内核 + 动态 BusyBox + 打包 initramfs
+# 目标架构由 GUEST_ARCH 指定（arm64 | x86_64），默认 arm64
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -7,7 +8,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/versions.env"
 
 JOBS="$(nproc)"
-ARCH="arm64"
+ARCH="${GUEST_ARCH:-arm64}"
+case "$ARCH" in
+  arm64)  KERNEL_TARGET="Image";   KERNEL_IMAGE_REL="arch/arm64/boot/Image"; IMAGE_NAME_OUT="Image" ;;
+  x86_64) KERNEL_TARGET="bzImage"; KERNEL_IMAGE_REL="arch/x86/boot/bzImage"; IMAGE_NAME_OUT="bzImage" ;;
+  *) echo "不支持的 GUEST_ARCH: $ARCH（可选 arm64 / x86_64）" >&2; exit 1 ;;
+esac
 WORK="/work"
 SRC_DIR="$WORK/third_party"
 BUILD_DIR="$WORK/build"
@@ -26,6 +32,21 @@ verify_sha256() {
 }
 
 mkdir -p "$SRC_DIR" "$BUILD_DIR"
+
+# 目标架构切换时清理跨架构编译产物（object/可执行文件不能混用不同架构）
+ARCH_STAMP="$SRC_DIR/.build-arch"
+PREV_ARCH="$(cat "$ARCH_STAMP" 2>/dev/null || true)"
+if [ "$PREV_ARCH" != "$ARCH" ]; then
+  log "目标架构 ${PREV_ARCH:-未知} -> $ARCH，清理旧的用户态编译产物"
+  rm -rf "$SRC_DIR/busybox-$BUSYBOX_VERSION" \
+         "$SRC_DIR/libpcap-$LIBPCAP_VERSION" "$SRC_DIR/tcpdump-$TCPDUMP_VERSION" \
+         "$SRC_DIR/rt-tests-$RT_TESTS_VERSION" "$SRC_DIR/openssh-$OPENSSH_VERSION" \
+         /tmp/kbuild
+  if [ -f "$WORK/experiments/Makefile" ]; then
+    make -C "$WORK/experiments" clean >/dev/null 2>&1 || true
+  fi
+fi
+echo "$ARCH" > "$ARCH_STAMP"
 
 # ---------- 1. 内核源码 ----------
 KERNEL_DIR="$SRC_DIR/linux-$KERNEL_VERSION"
@@ -79,14 +100,14 @@ fi
 # （历史教训：残留的旧 autoconf.h 缺 CONFIG_TRACING，导致 mtu3_trace.c/event_inode.c 编译失败）
 rm -rf "$KERNEL_DIR/include/generated"
 
-IMAGE="$KBUILD_DIR/arch/arm64/boot/Image"
-CACHED_IMAGE="$BUILD_DIR/kernel/Image"
+IMAGE="$KBUILD_DIR/$KERNEL_IMAGE_REL"
+CACHED_IMAGE="$BUILD_DIR/kernel/$IMAGE_NAME_OUT"
 if [ -f "$CACHED_IMAGE" ]; then
-  log "复用已编译的内核 Image（跳过编译，如需重编请删除 build/kernel/Image）"
+  log "复用已编译的内核 $IMAGE_NAME_OUT（跳过编译，如需重编请删除 build/kernel/$IMAGE_NAME_OUT）"
 else
   if [ ! -f "$IMAGE" ]; then
-    log "配置内核 (arm64 defconfig)"
-    make -C "$KERNEL_DIR" O="$KBUILD_DIR" ARCH=arm64 defconfig >> "$KLOG" 2>&1
+    log "配置内核 ($ARCH defconfig)"
+    make -C "$KERNEL_DIR" O="$KBUILD_DIR" ARCH="$ARCH" defconfig >> "$KLOG" 2>&1
     log "启用调度器调试 (CONFIG_SCHED_DEBUG)：观测 EEVDF 的 vruntime/deadline/vlag"
     "$KERNEL_DIR/scripts/config" --file "$KBUILD_DIR/.config" \
       -e DEBUG_KERNEL -e SCHED_DEBUG -e SCHEDSTATS
@@ -121,15 +142,23 @@ else
       -e FTRACE_SYSCALLS -e SCHED_TRACER -e IRQSOFF_TRACER -e PREEMPT_TRACER \
       -e PREEMPTIRQ_TRACEPOINTS \
       -d UPROBE_EVENTS -d KPROBE_EVENTS -d FPROBE_EVENTS
-    make -C "$KERNEL_DIR" O="$KBUILD_DIR" ARCH=arm64 olddefconfig >> "$KLOG" 2>&1
-    log "编译内核 (make Image, -j$JOBS)，日志: build/kernel-build.log"
-    make -C "$KERNEL_DIR" O="$KBUILD_DIR" ARCH=arm64 -j"$JOBS" Image >> "$KLOG" 2>&1 \
+    if [ "$ARCH" = "x86_64" ]; then
+      # x86_64 defconfig 中 virtio 多为模块、且未开内存控制器；
+      # initramfs 不带模块，需内置 virtio 才能看到 /dev/vda 和 eth0，cgroup 实验需要 MEMCG
+      log "启用 virtio 设备、ext4 与 memory cgroup（x86_64 内置/启用）"
+      "$KERNEL_DIR/scripts/config" --file "$KBUILD_DIR/.config" \
+        -e VIRTIO -e VIRTIO_PCI -e VIRTIO_BLK -e VIRTIO_NET -e EXT4_FS \
+        -e MEMCG -e MEMCG_V1
+    fi
+    make -C "$KERNEL_DIR" O="$KBUILD_DIR" ARCH="$ARCH" olddefconfig >> "$KLOG" 2>&1
+    log "编译内核 (make $KERNEL_TARGET, -j$JOBS)，日志: build/kernel-build.log"
+    make -C "$KERNEL_DIR" O="$KBUILD_DIR" ARCH="$ARCH" -j"$JOBS" "$KERNEL_TARGET" >> "$KLOG" 2>&1 \
       || { tail -30 "$KLOG"; fail "内核编译失败，详见 build/kernel-build.log"; }
   fi
 
   # 复制产物回工作区
   mkdir -p "$BUILD_DIR/kernel"
-  cp "$IMAGE" "$BUILD_DIR/kernel/Image"
+  cp "$IMAGE" "$BUILD_DIR/kernel/$IMAGE_NAME_OUT"
   [ -f "$KBUILD_DIR/.config" ] && cp "$KBUILD_DIR/.config" "$BUILD_DIR/kernel/.config"
 fi
 
@@ -246,19 +275,32 @@ mkdir -p "$ROOTFS"/{bin,sbin,etc,proc,sys,dev,tmp,root,mnt,usr/bin,usr/sbin}
 make -C "$BB_DIR" CONFIG_PREFIX="$ROOTFS" install >> "$BBLOG" 2>&1
 
 # 动态链接运行时：从容器 glibc sysroot 复制最小 .so 集合（BusyBox/OpenSSH 动态链接 + NSS 用户解析）
-LIBS_DEST="$ROOTFS/lib/aarch64-linux-gnu"
-mkdir -p "$ROOTFS/lib" "$LIBS_DEST"
-SYSROOT_LIB="/usr/lib/aarch64-linux-gnu"
-for lib in ld-linux-aarch64.so.1 libc.so.6 libm.so.6 libresolv.so.2 \
-           libcrypt.so.1.1.0 libnss_files.so.2 libnss_dns.so.2 libz.so.1.2.11 \
+# 路径与动态链接器按目标架构区分：
+#   arm64  : /usr/lib/aarch64-linux-gnu, PT_INTERP=/lib/ld-linux-aarch64.so.1
+#   x86_64 : /usr/lib/x86_64-linux-gnu,  PT_INTERP=/lib64/ld-linux-x86-64.so.2
+case "$ARCH" in
+  arm64)
+    MULTIARCH="aarch64-linux-gnu"
+    LOADER="ld-linux-aarch64.so.1"
+    LOADER_DEST="$ROOTFS/lib/$LOADER"
+    ;;
+  x86_64)
+    MULTIARCH="x86_64-linux-gnu"
+    LOADER="ld-linux-x86-64.so.2"
+    LOADER_DEST="$ROOTFS/lib64/$LOADER"
+    ;;
+esac
+LIBS_DEST="$ROOTFS/lib/$MULTIARCH"
+SYSROOT_LIB="/usr/lib/$MULTIARCH"
+mkdir -p "$ROOTFS/lib" "$LIBS_DEST" "$(dirname "$LOADER_DEST")"
+# 使用 cp -L 解引用符号链接：按 NEEDED 记录的 SONAME 保存为实际文件
+for lib in libc.so.6 libm.so.6 libresolv.so.2 libcrypt.so.1 \
+           libnss_files.so.2 libnss_dns.so.2 libz.so.1 \
            libcrypto.so.3 libssl.so.3; do
-  [ -f "$SYSROOT_LIB/$lib" ] && cp -a "$SYSROOT_LIB/$lib" "$LIBS_DEST/"
+  [ -e "$SYSROOT_LIB/$lib" ] && cp -L "$SYSROOT_LIB/$lib" "$LIBS_DEST/$lib"
 done
-# 符号链接：补齐 .so.1/.so.2 版式名（PT_NEEDED 记录的依赖名）
-ln -sf libcrypt.so.1.1.0 "$LIBS_DEST/libcrypt.so.1"
-ln -sf libz.so.1.2.11    "$LIBS_DEST/libz.so.1"
-# 动态链接器：ELF 的 PT_INTERP 硬编码 /lib/ld-linux-aarch64.so.1，必须出现在此绝对路径
-ln -sf aarch64-linux-gnu/ld-linux-aarch64.so.1 "$ROOTFS/lib/ld-linux-aarch64.so.1"
+# 动态链接器必须出现在 PT_INTERP 硬编码的绝对路径
+[ -e "$SYSROOT_LIB/$LOADER" ] && cp -L "$SYSROOT_LIB/$LOADER" "$LOADER_DEST"
 
 # 用户数据库：whoami/su/login 等工具靠 /etc/passwd、/etc/group 把 uid/gid 翻译成名字
 # 密码字段留空（第二字段空 = 空密码），sshd PermitEmptyPasswords 允许空密码登录（实验环境免密）
@@ -309,6 +351,7 @@ EOF
 EXP_LOG="$BUILD_DIR/experiments-build.log"
 if [ -f "$WORK/experiments/Makefile" ]; then
   log "编译用户态实验程序（静态链接，日志: build/experiments-build.log）"
+  make -C "$WORK/experiments" clean >> "$EXP_LOG" 2>&1 || true
   make -C "$WORK/experiments" -j"$JOBS" >> "$EXP_LOG" 2>&1 \
     || { tail -20 "$EXP_LOG"; log "警告：部分实验程序编译失败，详见 build/experiments-build.log"; }
   for bin in pi_demo/pi_demo pi_demo/watch_prio dl_demo/dl_demo cpu_isol/latency_test \
@@ -415,7 +458,7 @@ fi
 log "打包 initramfs -> initramfs.cpio.gz"
 ( cd "$ROOTFS" && find . | cpio -o -H newc 2>/dev/null | gzip > "$OUT_INITRAMFS" )
 
-log "完成：内核 Image -> $BUILD_DIR/kernel/Image"
+log "完成：内核 $IMAGE_NAME_OUT -> $BUILD_DIR/kernel/$IMAGE_NAME_OUT"
 log "完成：数据盘 -> $DISK_IMG"
 log "完成：initramfs -> $OUT_INITRAMFS"
 log "下一步：在宿主机运行 scripts/run_qemu.sh 启动"
